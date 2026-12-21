@@ -119,16 +119,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 type serveArgs struct {
-	debug      bool
-	webPort    int
-	webHost    string
-	webNoAuth  bool
-	noWeb      bool
-	noSocket   bool
-	socket     string
-	projectDir string
-	webPortSet bool
-	webHostSet bool
+	debug        bool
+	webPort      int
+	webHost      string
+	webNoAuth    bool
+	webStaticDir string
+	noWeb        bool
+	noSocket     bool
+	socket       string
+	projectDir   string
+	webPortSet   bool
+	webHostSet   bool
 }
 
 func parseServeArgs(args []string, stderr io.Writer) (*serveArgs, int, bool) {
@@ -139,6 +140,7 @@ func parseServeArgs(args []string, stderr io.Writer) (*serveArgs, int, bool) {
 	fs.IntVar(&a.webPort, "web-port", 0, "web UI listen port")
 	fs.StringVar(&a.webHost, "web-host", "", "web UI bind host (default 127.0.0.1); comma-separate several to listen on each, e.g. 127.0.0.1,192.168.1.10")
 	fs.BoolVar(&a.webNoAuth, "web-no-auth", false, "disable the web UI Bearer token requirement (INSECURE: anyone who can reach --web-host/--web-port gets full read/send access with no credential)")
+	fs.StringVar(&a.webStaticDir, "web-static-dir", "", "serve the web SPA from this directory instead of the embedded assets (default: $MEGACHAT_WEB_STATIC_DIR, else embedded)")
 	fs.BoolVar(&a.noWeb, "no-web", false, "do not start the web adapter (clients can still use the socket)")
 	fs.BoolVar(&a.noSocket, "no-socket", false, "do not start the Unix-socket adapter")
 	fs.StringVar(&a.socket, "socket", "", "Unix socket path (default: $MEGACHAT_SOCKET, else $XDG_RUNTIME_DIR/megachat/server.sock, else ~/.local/state/megachat/server.sock)")
@@ -262,8 +264,15 @@ func serve(args []string, stdout, stderr io.Writer, hooks *serveHooks) int {
 
 	ro := RunOptions{
 		NoSocket: sa.noSocket, NoWeb: sa.noWeb, WebNoAuth: sa.webNoAuth,
-		Out: func(f string, a ...any) { fmt.Fprintf(stdout, f, a...) },
-		Err: func(f string, a ...any) { fmt.Fprintf(stderr, f, a...) },
+		WebStaticDir: sa.webStaticDir,
+		Out:          func(f string, a ...any) { fmt.Fprintf(stdout, f, a...) },
+		Err:          func(f string, a ...any) { fmt.Fprintf(stderr, f, a...) },
+	}
+	if ro.WebStaticDir == "" {
+		ro.WebStaticDir = cfg.Env("MEGACHAT_WEB_STATIC_DIR")
+	}
+	if ro.WebStaticDir != "" {
+		ro.WebStaticDir = expandHome(ro.WebStaticDir, cfg.Home)
 	}
 	if sa.socket != "" {
 		ro.Socket = expandHome(sa.socket, cfg.Home)

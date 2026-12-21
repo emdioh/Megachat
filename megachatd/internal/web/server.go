@@ -71,7 +71,7 @@ func WithHost(h string) Option { return func(s *Server) { s.host = h } }
 // WithPort overrides the port (default cfg.WebPort()).
 func WithPort(p int) Option { return func(s *Server) { s.port = p } }
 
-// WithStaticFS serves the SPA from fsys instead of <ProjectDir>/web/static.
+// WithStaticFS serves the SPA from fsys instead of the embedded web SPA.
 func WithStaticFS(fsys fs.FS) Option { return func(s *Server) { s.static = fsys } }
 
 // WithUploadDir overrides the upload staging directory.
@@ -126,6 +126,7 @@ func NewServer(cfg *config.Config, d ops.Dispatcher, ev ops.EventSource, opts ..
 	s := &Server{
 		cfg: cfg, d: d, ev: ev, log: slog.Default(),
 		authRequired: true, heartbeat: HeartbeatInterval, grace: SubscribeGrace,
+		static:   EmbeddedStaticFS(),
 		imageSem: make(chan struct{}, gmailImageConc),
 		legacy:   map[*wsClient]struct{}{}, v2: map[*websocket.Conn]struct{}{},
 	}
@@ -134,7 +135,6 @@ func NewServer(cfg *config.Config, d ops.Dispatcher, ev ops.EventSource, opts ..
 		s.host = cfg.WebHost()
 		s.port = cfg.WebPort()
 		s.uploadDir = filepath.Join(cfg.CacheDir(), "web-uploads")
-		s.static = os.DirFS(filepath.Join(cfg.ProjectDir, "web", "static"))
 	} else {
 		s.host, s.port = api.DefaultWebHost, api.DefaultWebPort
 	}

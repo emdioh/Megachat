@@ -5,15 +5,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"net/textproto"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/emdioh/megachat/megachatd/internal/api"
+	"github.com/emdioh/megachat/megachatd/internal/config"
 	"github.com/emdioh/megachat/megachatd/internal/ops"
 )
 
@@ -76,6 +80,59 @@ func TestStatic(t *testing.T) {
 	}
 	if resp, _ := e.do(t, "GET", "/../etc/passwd", "", "Authorization", ""); resp.StatusCode == 200 {
 		t.Error("traversal")
+	}
+}
+
+func TestEmbeddedStaticSPA(t *testing.T) {
+	// Empty ProjectDir with no web/static on disk: NewServer must still serve
+	// the SPA embedded inside the binary.
+	cfg := config.NewWith(t.TempDir(), t.TempDir(), nil)
+	s := NewServer(cfg, newStub(), nil, WithToken(testToken),
+		WithUploadDir(t.TempDir()), WithLogger(slog.New(slog.NewTextHandler(io.Discard, nil))))
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" || resp.Header.Get("ETag") == "" {
+		t.Fatalf("/: status=%d cc=%q etag=%q", resp.StatusCode, resp.Header.Get("Cache-Control"), resp.Header.Get("ETag"))
+	}
+	if !strings.Contains(string(body), "app.js?v=145") {
+		t.Errorf("embedded index.html missing app.js?v=145")
+	}
+
+	resp, err = http.Get(ts.URL + "/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(js), "authInvalid") {
+		t.Fatalf("/app.js: status=%d len=%d", resp.StatusCode, len(js))
+	}
+}
+
+func TestZeroModTimeETagTracksContent(t *testing.T) {
+	// Same byte length, zero ModTime (like embed.FS): ETags must differ so
+	// browsers revalidate index.html after a version bump.
+	e1 := newEnv(t, WithStaticFS(fstest.MapFS{"index.html": {Data: []byte("<script src=app.js?v=144>")}}))
+	e2 := newEnv(t, WithStaticFS(fstest.MapFS{"index.html": {Data: []byte("<script src=app.js?v=145>")}}))
+
+	r1, _ := e1.do(t, "GET", "/", "", "Authorization", "")
+	r2, _ := e2.do(t, "GET", "/", "", "Authorization", "")
+	et1, et2 := r1.Header.Get("ETag"), r2.Header.Get("ETag")
+	if et1 == "" || et2 == "" || et1 == et2 {
+		t.Fatalf("expected distinct non-empty ETags, got %q and %q", et1, et2)
+	}
+	if r304, _ := e2.do(t, "GET", "/", "", "Authorization", "", "If-None-Match", et2); r304.StatusCode != 304 {
+		t.Errorf("matching ETag: got %d, want 304", r304.StatusCode)
+	}
+	if r200, _ := e2.do(t, "GET", "/", "", "Authorization", "", "If-None-Match", et1); r200.StatusCode != 200 {
+		t.Errorf("stale ETag: got %d, want 200", r200.StatusCode)
 	}
 }
 

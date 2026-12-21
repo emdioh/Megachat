@@ -322,13 +322,30 @@ func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, name string, s
 		return
 	}
 	defer f.Close()
-	rs, ok := f.(io.ReadSeeker)
-	if !ok {
-		b, _ := io.ReadAll(f)
+	var rs io.ReadSeeker
+	var etag string
+	if st.ModTime().IsZero() {
+		// Embedded files (embed.FS) have zero ModTime; hash the content so a
+		// same-length edit (e.g. app.js?v=144 -> 145) produces a fresh ETag.
+		b, err := io.ReadAll(f)
+		if err != nil {
+			writeDetail(w, 500, "Internal Server Error")
+			return
+		}
+		sum := md5.Sum(b)
+		etag = `"` + hex.EncodeToString(sum[:]) + `"`
 		rs = bytes.NewReader(b)
+	} else {
+		var ok bool
+		rs, ok = f.(io.ReadSeeker)
+		if !ok {
+			b, _ := io.ReadAll(f)
+			rs = bytes.NewReader(b)
+		}
+		etag = etagFor(st.ModTime(), st.Size())
 	}
 	w.Header().Set("Content-Type", contentTypeFor(name))
-	w.Header().Set("ETag", etagFor(st.ModTime(), st.Size()))
+	w.Header().Set("ETag", etag)
 	if status != 200 {
 		w.WriteHeader(status)
 		if r.Method != http.MethodHead {

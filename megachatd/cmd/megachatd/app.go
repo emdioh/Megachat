@@ -387,13 +387,14 @@ func (a *App) Close() {
 
 // RunOptions select the adapters of Run.
 type RunOptions struct {
-	Socket    string // "" with NoSocket false: Cfg.SocketPath()
-	NoSocket  bool
-	NoWeb     bool
-	WebHost   *string
-	WebPort   *int
-	WebNoAuth bool
-	Out, Err  func(format string, args ...any)
+	Socket       string // "" with NoSocket false: Cfg.SocketPath()
+	NoSocket     bool
+	NoWeb        bool
+	WebHost      *string
+	WebPort      *int
+	WebNoAuth    bool
+	WebStaticDir string
+	Out, Err     func(format string, args ...any)
 }
 
 // Running is a started server.
@@ -485,6 +486,9 @@ func (a *App) Start(ctx context.Context, o RunOptions, shutdown func()) *Running
 		}
 		if o.WebNoAuth {
 			wopts = append(wopts, web.WithNoAuth())
+		}
+		if o.WebStaticDir != "" {
+			wopts = append(wopts, web.WithStaticFS(os.DirFS(o.WebStaticDir)))
 		}
 		wsrv := web.NewServer(a.Cfg, a.Registry, a.Bus, wopts...)
 		urls := formatHosts(web.ParseHosts(host), port)
