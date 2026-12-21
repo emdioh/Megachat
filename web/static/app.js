@@ -46,6 +46,7 @@ const REACTION_EMOJIS = [
 ];
 const state = {
   token: localStorage.getItem(TOKEN_KEY) || "",
+  authInvalid: false,
   contacts: [],
   // Inbox unread count from the server's Gmail poller (gmail_unread events).
   gmailUnread: 0,
@@ -232,17 +233,31 @@ function scrollThreadToBottom() {
 }
 
 function requestToken(invalid = false) {
+  const wasOpen = elements.settingsDialog.open;
   closeEmojiPicker({ focus: false });
-  updateBackendStatuses();
+  if (invalid) {
+    state.backendStatuses = null;
+    syncProtocolTabs();
+  } else {
+    updateBackendStatuses();
+  }
   elements.tokenError.hidden = !invalid;
-  elements.tokenInput.value = state.token;
-  if (!elements.settingsDialog.open) elements.settingsDialog.showModal();
+  if (!wasOpen) {
+    elements.tokenInput.value = state.token;
+    elements.settingsDialog.showModal();
+    window.setTimeout(() => {
+      elements.tokenInput.focus();
+      elements.tokenInput.select?.();
+    }, 0);
+  }
   if (!invalid) loadTranscriptionConfig();
-  window.setTimeout(() => elements.tokenInput.focus(), 0);
 }
 
 function handleUnauthorized() {
+  state.authInvalid = true;
   clearTelegramRefreshTimer();
+  window.clearTimeout(state.backgroundSyncTimer);
+  state.backgroundSyncTimer = null;
   disconnectSocket();
   requestToken(true);
 }
@@ -250,10 +265,11 @@ function handleUnauthorized() {
 async function apiFetch(path, options = {}) {
   const headers = new Headers(options.headers || {});
   if (options.body instanceof FormData) headers.delete("Content-Type");
-  headers.set("Authorization", `Bearer ${state.token}`);
+  const token = state.token;
+  headers.set("Authorization", `Bearer ${token}`);
   const response = await fetch(path, { ...options, headers });
   if (response.status === 401) {
-    handleUnauthorized();
+    if (token === state.token) handleUnauthorized();
     const error = new Error("unauthorized");
     error.status = response.status;
     error.response = response;
@@ -607,7 +623,7 @@ function syncProtocolTabs() {
 }
 
 async function updateBackendStatuses() {
-  if (!state.token) {
+  if (!state.token || state.authInvalid) {
     state.backendStatuses = null;
     syncProtocolTabs();
     return;
@@ -2615,7 +2631,8 @@ async function runBackgroundSync() {
 
 function scheduleBackgroundSync(delay = BACKGROUND_SYNC_DEBOUNCE_MS) {
   window.clearTimeout(state.backgroundSyncTimer);
-  if (!state.backgroundSyncChats) return;
+  state.backgroundSyncTimer = null;
+  if (!state.backgroundSyncChats || state.authInvalid) return;
   state.backgroundSyncTimer = window.setTimeout(() => {
     runBackgroundSync().finally(() => scheduleBackgroundSync(BACKGROUND_SYNC_INTERVAL_MS));
   }, delay);
@@ -3744,7 +3761,7 @@ function scheduleOutboxFlush(delayMs) {
 
 function flushOutbox() {
   const store = state.outbox;
-  if (!store || !state.token) return;
+  if (!store || !state.token || state.authInvalid) return;
   // Un flush già in corso non vede i record reincodati dopo la sua lettura:
   // memorizza la richiesta e rilancia un flush al termine (Riprova manuale).
   if (state.outboxFlushing) {
@@ -4142,7 +4159,7 @@ function startWsWatchdog() {
 }
 
 function scheduleReconnect() {
-  if (!state.token || state.reconnectTimer) return;
+  if (!state.token || state.authInvalid || state.reconnectTimer) return;
   const delay = Math.min(30000, 1000 * (2 ** state.reconnectAttempt));
   state.reconnectAttempt += 1;
   state.reconnectTimer = window.setTimeout(() => {
@@ -4697,7 +4714,7 @@ function connectSocket() {
     setDotColor(null);
     elements.connection.className = "connection-state offline";
     elements.connection.textContent = "offline";
-    if (event.code === 1008) requestToken(true);
+    if (event.code === 1008) handleUnauthorized();
     else scheduleReconnect();
   };
 }
@@ -4755,12 +4772,16 @@ function updateCacheStatus() {
 document.querySelector("#open-settings").addEventListener("click", () => {
   closeMainMenu();
   updateCacheStatus();
-  elements.tokenInput.value = state.token;
-  elements.tokenError.hidden = true;
-  if (!elements.settingsDialog.open) elements.settingsDialog.showModal();
-  loadTranscriptionConfig();
-  loadTranscriptionSettings();
-  loadAutoTranscribeConfig();
+  if (!elements.settingsDialog.open) {
+    elements.tokenInput.value = state.token;
+    elements.tokenError.hidden = !state.authInvalid;
+    elements.settingsDialog.showModal();
+  }
+  if (!state.authInvalid) {
+    loadTranscriptionConfig();
+    loadTranscriptionSettings();
+    loadAutoTranscribeConfig();
+  }
   loadServerVersion();
 });
 // Server version (from the unauthenticated /health): lets the user check
@@ -4844,6 +4865,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") updateBackendStatuses();
   if (
     document.visibilityState === "visible"
+    && !state.authInvalid
     && state.active
     && state.active.protocol === state.protocolFilter
   ) {
@@ -5239,6 +5261,7 @@ elements.saveToken.addEventListener("click", () => {
   }
   const previousToken = state.token;
   state.token = token;
+  state.authInvalid = false;
   localStorage.setItem(TOKEN_KEY, token);
   elements.tokenError.hidden = true;
   elements.settingsDialog.close();
@@ -5249,6 +5272,12 @@ elements.saveToken.addEventListener("click", () => {
   updateBackendStatuses();
   loadContacts();
   connectSocket();
+});
+elements.tokenInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    elements.saveToken.click();
+  }
 });
 
 window.addEventListener("beforeunload", () => {
