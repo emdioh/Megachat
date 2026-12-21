@@ -1,12 +1,12 @@
 # =============================================================================
 # megachatd — Go server: vet + test, then static Linux binaries (CGO_ENABLED=0)
 #
-# Trigger : push to master / claude/** / worker/** touching megachatd/,
+# Trigger : push to master / single-daemon / claude/** / worker/** touching megachatd/,
 #           pull_request touching megachatd/, tag `megachatd-v*`, manual run.
 # Output  : artifacts megachatd-linux-amd64 and megachatd-linux-arm64 (fully
 #           static, run on glibc and musl/Alpine alike) + SHA256SUMS.
 # Release : a `megachatd-v*` tag publishes them as a GitHub release; so does a
-#           push to master or claude/** whose megachatd/VERSION has no release
+#           push to master, single-daemon, or claude/** whose megachatd/VERSION has no release
 #           yet (the job creates the tag `megachatd-v<VERSION>` on that commit;
 #           pre-release unless it is on master).
 # =============================================================================
@@ -15,7 +15,7 @@ name: megachatd
 
 on:
   push:
-    branches: [master, "claude/**", "worker/**"]
+    branches: [master, single-daemon, "claude/**", "worker/**"]
     paths: ["megachatd/**", ".github/workflows/megachatd.yml"]
     tags: ["megachatd-v*"]
   pull_request:
@@ -103,7 +103,7 @@ jobs:
     if: >-
       github.ref_type == 'tag' ||
       (github.event_name == 'push' &&
-       (github.ref_name == 'master' || startsWith(github.ref_name, 'claude/')))
+       (github.ref_name == 'master' || github.ref_name == 'single-daemon' || startsWith(github.ref_name, 'claude/')))
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 10
