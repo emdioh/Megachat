@@ -101,8 +101,8 @@ func TestEmbeddedStaticSPA(t *testing.T) {
 	if resp.StatusCode != 200 || resp.Header.Get("Cache-Control") != "no-cache" || resp.Header.Get("ETag") == "" {
 		t.Fatalf("/: status=%d cc=%q etag=%q", resp.StatusCode, resp.Header.Get("Cache-Control"), resp.Header.Get("ETag"))
 	}
-	if !strings.Contains(string(body), "app.js?v=145") {
-		t.Errorf("embedded index.html missing app.js?v=145")
+	if !strings.Contains(string(body), "app.js?v=146") || !strings.Contains(string(body), `id="server-version"`) {
+		t.Errorf("embedded index.html missing app.js?v=146 or server-version")
 	}
 
 	resp, err = http.Get(ts.URL + "/app.js")

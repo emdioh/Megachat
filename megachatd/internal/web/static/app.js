@@ -1,5 +1,6 @@
 "use strict";
 
+const UI_VERSION = "v146";
 const TOKEN_KEY = "signal-tui-web-token";
 const PROTOCOL_KEY = "signal-tui-web-proto";
 const STEALTH_KEY = "signal-tui-web-stealth";
@@ -243,13 +244,15 @@ function requestToken(invalid = false) {
   }
   elements.tokenError.hidden = !invalid;
   if (!wasOpen) {
-    elements.tokenInput.value = state.token;
+    elements.tokenInput.value = invalid ? "" : state.token;
     elements.settingsDialog.showModal();
     window.setTimeout(() => {
+      elements.tokenInput.scrollIntoView?.({ block: "center" });
       elements.tokenInput.focus();
       elements.tokenInput.select?.();
     }, 0);
   }
+  loadServerVersion();
   if (!invalid) loadTranscriptionConfig();
 }
 
@@ -4773,7 +4776,7 @@ document.querySelector("#open-settings").addEventListener("click", () => {
   closeMainMenu();
   updateCacheStatus();
   if (!elements.settingsDialog.open) {
-    elements.tokenInput.value = state.token;
+    elements.tokenInput.value = state.authInvalid ? "" : state.token;
     elements.tokenError.hidden = !state.authInvalid;
     elements.settingsDialog.showModal();
   }
@@ -4792,10 +4795,13 @@ async function loadServerVersion() {
   try {
     const response = await fetch("health");
     const data = response.ok ? await response.json() : null;
-    el.textContent = data && data.version ? `Megachat ${data.version}` : "";
-    el.hidden = !el.textContent;
+    el.textContent = data && data.version
+      ? `Megachat ${data.version} · UI ${UI_VERSION}`
+      : `UI ${UI_VERSION}`;
+    el.hidden = false;
   } catch {
-    el.hidden = true;
+    el.textContent = `UI ${UI_VERSION}`;
+    el.hidden = false;
   }
 }
 document.querySelector("#close-settings-dialog").addEventListener("click", () => elements.settingsDialog.close());

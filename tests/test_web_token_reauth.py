@@ -59,6 +59,7 @@ const state = {
 let disconnectCalls = 0;
 let clearTelegramCalls = 0;
 let transcriptionConfigCalls = 0;
+let serverVersionCalls = 0;
 let syncTabsCalls = 0;
 const fetchCalls = [];
 const timeouts = [];
@@ -88,6 +89,7 @@ const ctx = {
   closeEmojiPicker() {},
   clearTelegramRefreshTimer() { clearTelegramCalls += 1; },
   disconnectSocket() { disconnectCalls += 1; },
+  loadServerVersion() { serverVersionCalls += 1; },
   loadTranscriptionConfig() { transcriptionConfigCalls += 1; },
   syncProtocolTabs() { syncTabsCalls += 1; return false; },
   renderContacts() {},
@@ -130,7 +132,8 @@ assert.deepEqual(fetchCalls.map((c) => c.path), ["api/contacts"]);
 assert.equal(state.authInvalid, true);
 assert.equal(elements.settingsDialog.open, true);
 assert.equal(elements.tokenError.hidden, false);
-assert.equal(elements.tokenInput.value, "old-token");
+assert.equal(elements.tokenInput.value, "");
+assert.equal(serverVersionCalls, 1);
 assert.equal(transcriptionConfigCalls, 0);
 assert.equal(disconnectCalls, 1);
 assert.equal(clearTelegramCalls, 1);
@@ -150,10 +153,10 @@ assert.deepEqual(fetchCalls.map((c) => c.path), ["api/contacts"]);
 
 def test_concurrent_401_does_not_clobber_user_input_while_dialog_open():
     _run_node(r"""
-// First 401 opens the dialog and seeds the input.
+// First 401 opens the dialog and clears the rejected token.
 await assert.rejects(() => ctx.apiFetch("api/contacts"), /unauthorized/);
 assert.equal(elements.settingsDialog.open, true);
-assert.equal(elements.tokenInput.value, "old-token");
+assert.equal(elements.tokenInput.value, "");
 assert.equal(timeouts.length, 1);
 timeouts.shift()();
 assert.equal(focusCalls, 1);

@@ -316,6 +316,7 @@
         <h2>Impostazioni</h2>
         <button id="close-settings-dialog" class="link-dialog-close" type="button" aria-label="Chiudi">×</button>
       </div>
+      <p id="server-version" class="link-option-status" style="margin:4px 0 0;text-align:left">UI v146</p>
       <div class="link-options">
         <div class="link-option">
           <label class="link-option-name" for="stealth-toggle">Modalità lean</label>
@@ -421,14 +422,13 @@
         <div class="link-option link-option-token">
           <label class="link-option-name" for="token-input">Token web</label>
           <div class="link-key-controls">
-            <input id="token-input" type="password" placeholder="Bearer token" autocomplete="current-password">
+            <input id="token-input" type="password" placeholder="Bearer token" autocomplete="off" data-1p-ignore data-lpignore="true">
             <button id="save-token" class="primary-button" type="button">Salva</button>
           </div>
           <span id="token-error" class="link-option-status field-error" aria-live="polite" hidden>Token non valido. Riprova.</span>
         </div>
       </div>
       <p class="dialog-copy link-dialog-note">I messaggi salvati restano su questo dispositivo: le chat si aprono subito e si leggono anche offline. Signal, WhatsApp e Telegram si collegano dalla TUI (Ctrl+L).</p>
-      <p id="server-version" class="link-option-status" style="padding:0 16px 12px" hidden></p>
     </div>
   </dialog>
 
@@ -466,7 +466,7 @@
   <script src="reconcile.js?v=9" defer></script>
   <script src="outbox.js?v=1" defer></script>
   <script src="message_cache.js?v=1" defer></script>
-  <script src="app.js?v=145" defer></script>
+  <script src="app.js?v=146" defer></script>
   <script src="gmail.js?v=29" defer></script>
   <script src="logs.js?v=1" defer></script>
 </body>
