@@ -196,7 +196,7 @@ check_no_running_server() {
     local managed_active=$1
     [ "$managed_active" -eq 1 ] && return 0
 
-    local lock="${MEGACHAT_LOCK_FILE:-/tmp/signal-tui.lock}" pid=""
+    local lock="${MEGACHAT_LOCK_FILE:-/tmp/signal-tui-$NAME.lock}" pid=""
     if [ -f "$lock" ]; then
         pid=$(cat "$lock" 2>/dev/null || true)
         case "$pid" in
