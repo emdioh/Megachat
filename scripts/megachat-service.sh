@@ -21,16 +21,12 @@ CMD=""
 DRY_RUN=0
 ROOT=""
 INIT=""
-NAME="megachat"
 SERVICE_USER=""
 PROJECT_DIR=""
 BIN_PATH=""
 PURGE_LOGS=0
 EXTRA_ARGS=()
 
-UNIT_PATH="/etc/systemd/system/${NAME}.service"
-INIT_PATH="/etc/init.d/${NAME}"
-LOG_PATH="/var/log/${NAME}.log"
 HOME_DIR=""
 GROUP=""
 SOCKET=""
@@ -656,6 +652,7 @@ done
 
 [ -n "$CMD" ] || { usage >&2; exit 2; }
 
+NAME=${NAME:?NAME must be set. Use env or pass --name}
 case "$NAME" in
     ''|*[!A-Za-z0-9_.-]*) die "invalid service name: '$NAME' (use letters, digits, '_', '.', '-')" ;;
 esac
