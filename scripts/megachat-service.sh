@@ -216,7 +216,7 @@ check_no_running_server() {
         # No bytecode: as root it would leave root-owned __pycache__ in the repo.
         if ( cd "$PROJECT_DIR" && PYTHONDONTWRITEBYTECODE=1 python3 launcher.py server status 2>/dev/null ) \
             | grep -q 'Server: ATTIVO'; then
-            refuse_running_server "$lock"
+            refuse_running_server "Check with python3 launcher.py server status"
         fi
     fi
 }
@@ -460,7 +460,7 @@ cmd_install() {
     HOME_DIR=$(user_home "$SERVICE_USER" || true)
     [ -n "$HOME_DIR" ] || die "cannot determine the home dir of user '$SERVICE_USER'"
     GROUP=$(user_group "$SERVICE_USER")
-    SOCKET="$HOME_DIR/.local/state/megachat/server.sock"
+    SOCKET="$HOME_DIR/.local/state/$NAME/server.sock"
     LOG_FILE_PATH=$(prefixed "$LOG_PATH")
 
     local active=0
@@ -652,7 +652,7 @@ done
 
 [ -n "$CMD" ] || { usage >&2; exit 2; }
 
-NAME=${NAME:?NAME must be set. Use env or pass --name}
+NAME=megachat-${NAME:?NAME must be set. Use env or pass --name}
 case "$NAME" in
     ''|*[!A-Za-z0-9_.-]*) die "invalid service name: '$NAME' (use letters, digits, '_', '.', '-')" ;;
 esac
