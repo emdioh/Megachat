@@ -186,40 +186,6 @@ service_active() {
     esac
 }
 
-refuse_running_server() {
-    die "a megachatd server is already running (lock: ${1}); stop it first with 'python3 launcher.py server stop' and retry"
-}
-
-# Refuse to install over an unrelated running server.  The lock is the same
-# single-instance lock the TUI/server use; never kill it here.
-check_no_running_server() {
-    local managed_active=$1
-    [ "$managed_active" -eq 1 ] && return 0
-
-    local lock="${MEGACHAT_LOCK_FILE:-/tmp/signal-tui-$NAME.lock}" pid=""
-    if [ -f "$lock" ]; then
-        pid=$(cat "$lock" 2>/dev/null || true)
-        case "$pid" in
-            ''|*[!0-9]*) ;;
-            *)
-                if [ -d "/proc/$pid" ] || kill -0 "$pid" 2>/dev/null; then
-                    refuse_running_server "$lock"
-                fi
-                ;;
-        esac
-    fi
-
-    # The launcher reports the same lock, but it also knows about legacy tmux
-    # sessions.  Skip it under --root (tests must stay hermetic) and dry-run.
-    if [ -z "$ROOT" ] && [ "$DRY_RUN" -eq 0 ] && [ -f "$PROJECT_DIR/launcher.py" ] \
-        && command -v python3 >/dev/null 2>&1; then
-        # No bytecode: as root it would leave root-owned __pycache__ in the repo.
-        if ( cd "$PROJECT_DIR" && PYTHONDONTWRITEBYTECODE=1 python3 launcher.py server status 2>/dev/null ) \
-            | grep -q 'Server: ATTIVO'; then
-            refuse_running_server "Check with python3 launcher.py server status"
-        fi
-    fi
-}
 
 # ─── Command rendering ────────────────────────────────────────────────────────
 
@@ -467,7 +433,6 @@ cmd_install() {
     if service_active; then
         active=1
     fi
-    check_no_running_server "$active"
 
     case "$INIT" in
         systemd) install_systemd "$active" ;;
