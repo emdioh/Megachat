@@ -151,6 +151,7 @@ type mediaPart struct {
 	FileName string
 	Caption  string
 	Size     uint64
+	Duration int // seconds (AudioMessage.Seconds)
 	Msg      whatsmeow.DownloadableMessage
 }
 
@@ -204,7 +205,7 @@ func extractContent(m *waE2E.Message) content {
 		if am.GetPTT() {
 			kind = "voice"
 		}
-		c.Media = &mediaPart{Kind: kind, Mime: am.GetMimetype(), Size: am.GetFileLength(), Msg: am}
+		c.Media = &mediaPart{Kind: kind, Mime: am.GetMimetype(), Size: am.GetFileLength(), Duration: int(am.GetSeconds()), Msg: am}
 		c.Ctx = am.GetContextInfo()
 	} else if dm := m.GetDocumentMessage(); dm != nil {
 		name := dm.GetFileName()

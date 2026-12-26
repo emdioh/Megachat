@@ -110,6 +110,9 @@ func (b *Backend) contextFor(chat types.JID, contactID string, q proto.Quote) *w
 	if qm := b.quotedMessage(row, q.Message); qm != nil {
 		ci.QuotedMessage = qm
 	}
+	if q.ConversionSource != "" {
+		ci.ConversionSource = gproto.String(q.ConversionSource)
+	}
 	return ci
 }
 

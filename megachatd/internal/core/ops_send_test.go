@@ -530,3 +530,44 @@ func TestSendMessageIDsExactAndEmpty(t *testing.T) {
 	wantJSON(t, e.mustCall("messages.send", `{"protocol":"signal","contact_id":"c1","text":"b","client_msg_id":"i2"}`),
 		`{"ok":true,"message_ids":[]}`)
 }
+
+type quoteSpyBackend struct {
+	*fake.Backend
+	quotes []proto.Quote
+}
+
+func (s *quoteSpyBackend) SendMessage(ctx context.Context, contactID, text string, q proto.Quote) (string, error) {
+	s.quotes = append(s.quotes, q)
+	return s.Backend.SendMessage(ctx, contactID, text, q)
+}
+
+func TestSendConversionSourceForwardedOnWhatsAppOnly(t *testing.T) {
+	e := newEnv(t, "whatsapp", "signal")
+	waSpy := &quoteSpyBackend{Backend: e.fake("whatsapp")}
+	waSpy.SetContacts(contact("whatsapp", "39@c.us", "Chat", nil))
+	_ = e.mgr.Register(waSpy)
+
+	sigSpy := &quoteSpyBackend{Backend: e.fake("signal")}
+	sigSpy.SetContacts(contact("signal", "s1", "Sig", nil))
+	_ = e.mgr.Register(sigSpy)
+
+	wantSent(t, 1, e.mustCall("messages.send",
+		`{"protocol":"whatsapp","contact_id":"39@c.us","text":"🎤 Trascrizione:\n\nciao","reply_to_message_id":"false_39@c.us_V1","conversion_source":"wat/1"}`))
+	if len(waSpy.quotes) != 1 || waSpy.quotes[0].ConversionSource != "wat/1" || waSpy.quotes[0].ReplyToMessageID != "false_39@c.us_V1" {
+		t.Fatalf("whatsapp quotes = %+v", waSpy.quotes)
+	}
+
+	// Non-string conversion_source is rejected.
+	oe := e.callErr("messages.send",
+		`{"protocol":"whatsapp","contact_id":"39@c.us","text":"hi","reply_to_message_id":"false_39@c.us_V1","conversion_source":123}`)
+	if oe.Code != "invalid_request" {
+		t.Fatalf("non-string conversion_source: %+v", oe)
+	}
+
+	// On Signal, conversion_source is ignored cleanly.
+	wantSent(t, 1, e.mustCall("messages.send",
+		`{"protocol":"signal","contact_id":"s1","text":"hi","conversion_source":"wat/1"}`))
+	if len(sigSpy.quotes) != 1 || sigSpy.quotes[0].ConversionSource != "" {
+		t.Fatalf("signal quotes = %+v", sigSpy.quotes)
+	}
+}
