@@ -363,6 +363,12 @@ func (b *Backend) messageEvents(e *events.Message, history bool) []proto.Event {
 	isGroup := strings.HasSuffix(chat, "@g.us")
 
 	if rm := m.GetReactionMessage(); rm != nil {
+		if rm.GetGroupingKey() == ClaimGroupingKey {
+			if !history && !isMine {
+				b.observeClaim(e, rm)
+			}
+			return nil
+		}
 		if ev, ok := b.reactionEvent(e, rm, chat, isMine, tsMs); ok {
 			return []proto.Event{ev}
 		}
@@ -375,6 +381,14 @@ func (b *Backend) messageEvents(e *events.Message, history bool) []proto.Event {
 			}
 		}
 		return nil
+	}
+
+	if !history && !isMine {
+		if ext := m.GetExtendedTextMessage(); ext != nil {
+			if voiceID := transcriptionOf(ext); voiceID != "" {
+				b.observeTranscription(e, voiceID)
+			}
+		}
 	}
 
 	c := extractContent(m)
@@ -441,6 +455,9 @@ func (b *Backend) messageEvents(e *events.Message, history bool) []proto.Event {
 		payload["attachment_id"] = attName
 		payload["media_kind"] = mp.Kind
 		payload["content_type"] = strOrNil(mp.Mime)
+		if mp.Duration > 0 {
+			payload["audio_seconds"] = mp.Duration
+		}
 		b.rememberMedia(chat, msgID, info, e, mp, attName)
 		if !history {
 			b.scheduleMediaPrefetch(chat, msgID, attName)

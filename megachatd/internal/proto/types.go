@@ -131,12 +131,15 @@ type Quote struct {
 	ReplyToMessageID string
 	// Attachments are Signal quote-attachment descriptors (first one is used).
 	Attachments []string
+	// ConversionSource is the WhatsApp ContextInfo.ConversionSource tag
+	// (e.g. "wat/1" on transcription replies so peer instances recognise them).
+	ConversionSource string
 }
 
 // IsZero reports whether no quote data is set.
 func (q Quote) IsZero() bool {
 	return q.Timestamp == 0 && q.Author == "" && q.Message == "" &&
-		q.ReplyToMessageID == "" && len(q.Attachments) == 0
+		q.ReplyToMessageID == "" && len(q.Attachments) == 0 && q.ConversionSource == ""
 }
 
 // Attachment describes one file to send.

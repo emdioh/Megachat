@@ -132,6 +132,7 @@ type MessagesSendRequest struct {
 	ReplyToMessageID  json.RawMessage `json:"reply_to_message_id,omitempty"`
 	QuoteContentType  json.RawMessage `json:"quote_content_type,omitempty"`
 	QuoteAttachmentID json.RawMessage `json:"quote_attachment_id,omitempty"`
+	ConversionSource  json.RawMessage `json:"conversion_source,omitempty"`
 	BatchID           json.RawMessage `json:"batch_id,omitempty"`
 	Attachments       []AttachmentIn  `json:"attachments,omitempty"`
 	Retry             bool            `json:"retry"`

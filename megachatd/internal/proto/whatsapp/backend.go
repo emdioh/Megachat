@@ -212,6 +212,10 @@ type Backend struct {
 	unreadHealWG   sync.WaitGroup  // tracks the background snapshot requests (tests wait)
 
 	guard *Guard
+
+	// Multi-transcriber coordination observer (coordMu).
+	coordMu  sync.RWMutex
+	coordObs CoordObserver
 }
 
 type seenKey struct{ contact, id, text, att string }

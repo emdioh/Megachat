@@ -70,6 +70,27 @@ type QuotedFinder interface {
 	FindQuoted(ctx context.Context, protocol, contactID, replyToMessageID string, quoteTimestamp int64) (*QuotedMessage, error)
 }
 
+// CoordVoice identifies a voice note entering multi-instance coordination.
+type CoordVoice struct {
+	Protocol  string
+	ContactID string
+	MessageID string
+	FromMe    bool
+	Seconds   int
+}
+
+// CoordLease is the coordinator's permission to post a transcription.
+type CoordLease interface {
+	// StillMine is checked right before posting: false when a peer won.
+	StillMine() bool
+}
+
+// Coord serialises automatic voice-note transcription across peer instances in
+// the same chat (currently WhatsApp). Nil disables coordination.
+type Coord interface {
+	Acquire(ctx context.Context, v CoordVoice) CoordLease
+}
+
 // Deps are the collaborators of New / RegisterOps.
 type Deps struct {
 	Store  Store
@@ -80,6 +101,7 @@ type Deps struct {
 	// RegisterOps defaults it to the registry it registers into.
 	Dispatcher ops.Dispatcher
 	Quoted     QuotedFinder // optional
+	Coord      Coord        // optional: multi-instance WhatsApp coordination
 	Logger     *slog.Logger // optional
 
 	// Service is the instance the ops operate on. Create it with New and pass

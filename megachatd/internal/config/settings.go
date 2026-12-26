@@ -55,6 +55,13 @@ func (c *Config) WhatsAppPresenceSubscribe() bool {
 	return c.GetBool("whatsapp", "presence_subscribe", false)
 }
 
+// WhatsAppCoordClaims is whatsapp.coord_claims: whether WhatsApp
+// multi-transcriber coordination publishes empty-reaction claims ("wat/claim/1",
+// default on). When false, coordination runs in observe-only mode.
+func (c *Config) WhatsAppCoordClaims() bool {
+	return c.GetBool("whatsapp", "coord_claims", true)
+}
+
 // ---- Telegram -------------------------------------------------------------
 
 // TelegramAPIID is telegram.api_id (0 = not configured).

@@ -23,10 +23,10 @@ import (
 type prepared struct {
 	protocol, contactID, text, clientMsgID string
 
-	quoteTimestamp                                             *int64
-	quoteAuthor, quoteMessage, replyTo, quoteCType, quoteAttID *string
-	quoteAttachments                                           []string
-	hasQuoteAttachments                                        bool
+	quoteTimestamp                                                               *int64
+	quoteAuthor, quoteMessage, replyTo, quoteCType, quoteAttID, conversionSource *string
+	quoteAttachments                                                             []string
+	hasQuoteAttachments                                                          bool
 
 	backend proto.Backend
 	contact proto.Contact
@@ -111,6 +111,10 @@ func (c *Core) prepare(ctx context.Context, req api.MessagesSendRequest, attachm
 	if p.replyTo, ok = rawOptString(req.ReplyToMessageID); !ok {
 		return nil, invalidRequest()
 	}
+	if p.conversionSource, ok = rawOptString(req.ConversionSource); !ok {
+		return nil, invalidRequest()
+	}
+	p.conversionSource = stripToNil(p.conversionSource)
 	ct, ok1 := rawOptString(req.QuoteContentType)
 	ai, ok2 := rawOptString(req.QuoteAttachmentID)
 	if !ok1 || !ok2 {
@@ -215,6 +219,9 @@ func (p *prepared) quote(optimistic bool) proto.Quote {
 	}
 	if (p.protocol == api.ProtocolWhatsApp || p.protocol == api.ProtocolTelegram || optimistic) && p.replyTo != nil {
 		q.ReplyToMessageID = *p.replyTo
+	}
+	if p.protocol == api.ProtocolWhatsApp && p.conversionSource != nil {
+		q.ConversionSource = *p.conversionSource
 	}
 	return q
 }

@@ -136,6 +136,7 @@ var settings = []Setting{
 	def("whatsapp", "session_unreachable_after", KindInt).
 		legacy([]string{"wa_session_unreachable_after"}, "WA_SESSION_UNREACHABLE_AFTER"),
 	def("whatsapp", "presence_subscribe", KindBool).legacy(nil, "WAHA_PRESENCE_SUBSCRIBE"),
+	def("whatsapp", "coord_claims", KindBool),
 
 	// telegram
 	def("telegram", "enabled", KindBool).legacy([]string{"telegram_enabled"}),

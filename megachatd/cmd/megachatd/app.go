@@ -16,6 +16,7 @@ import (
 	"github.com/emdioh/megachat/megachatd/internal/api"
 	"github.com/emdioh/megachat/megachatd/internal/bus"
 	"github.com/emdioh/megachat/megachatd/internal/config"
+	"github.com/emdioh/megachat/megachatd/internal/coord"
 	"github.com/emdioh/megachat/megachatd/internal/core"
 	"github.com/emdioh/megachat/megachatd/internal/gmail"
 	"github.com/emdioh/megachat/megachatd/internal/linking"
@@ -307,6 +308,23 @@ func Build(o BuildOptions) (*App, error) {
 
 	tdeps := transcribe.Deps{Store: st, Config: cfg, Bus: a.Bus, Media: a.Media,
 		Quoted: quotedFinder{core: a.Core, st: st}, Logger: log}
+	if a.WhatsApp != nil {
+		claimMode := cfg.WhatsAppCoordClaims()
+		var signals coord.Signals
+		if claimMode {
+			signals = a.WhatsApp
+		}
+		co := &coord.Coordinator{
+			Self:      a.WhatsApp.SelfJIDs,
+			Signals:   signals,
+			Log:       log,
+			ClaimMode: claimMode,
+		}
+		a.WhatsApp.SetCoordObserver(co)
+		tdeps.Coord = waCoordAdapter{wa: a.WhatsApp, co: co}
+		log.Info("WhatsApp transcription coordination",
+			"mode", map[bool]string{true: "claim", false: "observe-only"}[claimMode])
+	}
 	a.Transcribe = transcribe.New(tdeps)
 	tdeps.Service = a.Transcribe
 	transcribe.RegisterOps(reg, tdeps)

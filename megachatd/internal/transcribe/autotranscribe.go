@@ -22,6 +22,7 @@ const (
 	StartMargin = 60 * time.Second
 
 	TranscriptionPrefix = "🎤 Trascrizione:\n\n"
+	whatsappTagSource   = "wat/1"
 	emptyText           = "(nessun testo riconosciuto)"
 	errorText           = "⚠️ Trascrizione non riuscita. Riprova più tardi con !t."
 	notConfiguredText   = "⚠️ Trascrizione non configurata (manca la chiave API del provider)."
@@ -35,6 +36,12 @@ type quote struct {
 	messageID           string // "" = none
 	timestamp           int64
 	text                string
+	conversionSource    string // WhatsApp ContextInfo.ConversionSource tag
+}
+
+type pendingJob struct {
+	quote quote
+	lease CoordLease // nil for non-WhatsApp, uncoordinated, or explicit !t
 }
 
 var voiceExtensions = []string{".oga", ".ogg", ".opus"}
@@ -106,11 +113,13 @@ type AutoTranscriber struct {
 	startedAt time.Time
 
 	mu      sync.Mutex
-	pending map[pairKey]quote
+	pending map[pairKey]pendingJob
 	posted  map[pairKey]bool
 	seen    map[string]bool
 	seenQ   []string
 	warned  bool
+	ctx     context.Context
+	cancel  context.CancelFunc
 
 	sub  *bus.Subscription
 	quit chan struct{}
@@ -119,11 +128,26 @@ type AutoTranscriber struct {
 }
 
 func newAutoTranscriber(s *Service) *AutoTranscriber {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &AutoTranscriber{svc: s, deps: s.deps, startedAt: s.deps.now(),
-		pending: map[pairKey]quote{}, posted: map[pairKey]bool{}, seen: map[string]bool{}}
+		pending: map[pairKey]pendingJob{}, posted: map[pairKey]bool{}, seen: map[string]bool{},
+		ctx: ctx, cancel: cancel}
+}
+
+func (a *AutoTranscriber) coordCtx() context.Context {
+	a.mu.Lock()
+	ctx := a.ctx
+	a.mu.Unlock()
+	if ctx == nil {
+		return context.Background()
+	}
+	return ctx
 }
 
 func (a *AutoTranscriber) start() {
+	a.mu.Lock()
+	a.ctx, a.cancel = context.WithCancel(context.Background())
+	a.mu.Unlock()
 	a.sub = a.deps.Bus.Subscribe(bus.Types(bus.Message))
 	a.quit = make(chan struct{})
 	a.done = make(chan struct{})
@@ -132,6 +156,12 @@ func (a *AutoTranscriber) start() {
 }
 
 func (a *AutoTranscriber) stop() {
+	a.mu.Lock()
+	cancel := a.cancel
+	a.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
 	a.svc.SetOnDone(nil)
 	if a.sub != nil {
 		a.sub.Close()
@@ -290,6 +320,24 @@ func msgIDQuote(protocol, contactID string, id any, ts any) quote {
 	return q
 }
 
+func audioSeconds(m map[string]any) int {
+	switch v := m["audio_seconds"].(type) {
+	case int:
+		if v > 0 {
+			return v
+		}
+	case int64:
+		if v > 0 {
+			return int(v)
+		}
+	case float64:
+		if v > 0 {
+			return int(v)
+		}
+	}
+	return 0
+}
+
 func (a *AutoTranscriber) onVoice(protocol, contactID string, message map[string]any) {
 	cfg := a.deps.Config
 	if !cfg.AutoTranscribeEffective(protocol, contactID) {
@@ -308,14 +356,42 @@ func (a *AutoTranscriber) onVoice(protocol, contactID string, message map[string
 		}
 		return
 	}
-	outcome := a.request(msgIDQuote(protocol, contactID, message["id"], message["timestamp"]), message)
+	q := msgIDQuote(protocol, contactID, message["id"], message["timestamp"])
+	var lease CoordLease
+	if protocol == api.ProtocolWhatsApp && a.deps.Coord != nil && q.messageID != "" {
+		if attID := pyStrip(str(message, "attachment_id")); attID != "" {
+			key := pairKey{protocol, attID}
+			a.mu.Lock()
+			dup := a.posted[key]
+			if !dup {
+				_, dup = a.pending[key]
+			}
+			a.mu.Unlock()
+			if dup {
+				return
+			}
+			lease = a.deps.Coord.Acquire(a.coordCtx(), CoordVoice{
+				Protocol:  protocol,
+				ContactID: contactID,
+				MessageID: q.messageID,
+				FromMe:    message["is_mine"] == true,
+				Seconds:   audioSeconds(message),
+			})
+			if lease == nil {
+				a.deps.log().Info("Auto-trascrizione: saltata (coordinata con un altro client)",
+					"protocol", protocol, "contact", contactID, "msg_id", q.messageID)
+				return
+			}
+		}
+	}
+	outcome := a.request(q, message, lease)
 	a.deps.log().Info("Auto-trascrizione", "protocol", protocol, "contact", contactID,
 		"attachment_id", message["attachment_id"], "esito", outcome)
 }
 
 // request queues the transcription of message's voice note. It returns
 // "queued", "posted", "duplicate", "unconfigured" or "error".
-func (a *AutoTranscriber) request(q quote, message map[string]any) string {
+func (a *AutoTranscriber) request(q quote, message map[string]any, lease CoordLease) string {
 	log := a.deps.log()
 	raw, _ := message["attachment_id"].(string)
 	id := pyStrip(raw)
@@ -340,7 +416,7 @@ func (a *AutoTranscriber) request(q quote, message map[string]any) string {
 		a.mu.Unlock()
 		return "duplicate"
 	}
-	a.pending[key] = q
+	a.pending[key] = pendingJob{quote: q, lease: lease}
 	a.mu.Unlock()
 
 	fail := func(err error) string {
@@ -388,19 +464,32 @@ func (a *AutoTranscriber) onTranscriptionDone(protocol, attachmentID string, row
 
 func (a *AutoTranscriber) finish(key pairKey, row store.Transcription) {
 	a.mu.Lock()
-	q, ok := a.pending[key]
+	job, ok := a.pending[key]
 	if !ok || a.posted[key] {
 		a.mu.Unlock()
 		return
 	}
 	delete(a.pending, key)
-	good := row.Status == "ok"
-	if good {
-		a.posted[key] = true
-	}
 	a.mu.Unlock()
+
+	if job.lease != nil && !job.lease.StillMine() {
+		a.deps.log().Info("Auto-trascrizione: risultato scartato (un altro client ha già gestito la nota)",
+			"protocol", key.protocol, "attachment_id", key.attachmentID)
+		return
+	}
+
+	good := row.Status == "ok"
 	if !good && row.Status != "failed" {
 		return
+	}
+	if good {
+		a.mu.Lock()
+		if a.posted[key] {
+			a.mu.Unlock()
+			return
+		}
+		a.posted[key] = true
+		a.mu.Unlock()
 	}
 	errStr := ""
 	if row.Error != nil {
@@ -408,6 +497,7 @@ func (a *AutoTranscriber) finish(key pairKey, row store.Transcription) {
 	}
 	a.deps.log().Info("Auto-trascrizione: esito", "protocol", key.protocol,
 		"attachment_id", key.attachmentID, "status", row.Status, "error", errStr)
+	q := job.quote
 	var text string
 	if good {
 		body := ""
@@ -418,6 +508,9 @@ func (a *AutoTranscriber) finish(key pairKey, row store.Transcription) {
 			body = emptyText
 		}
 		text = TranscriptionPrefix + body
+		if q.protocol == api.ProtocolWhatsApp {
+			q.conversionSource = whatsappTagSource
+		}
 	} else {
 		text = errorText
 	}
@@ -475,7 +568,7 @@ func (a *AutoTranscriber) cmdT(protocol, contactID string, message map[string]an
 	}
 	voice := quote{protocol: protocol, contactID: contactID, timestamp: qm.Timestamp, messageID: qm.MsgID}
 	m := map[string]any{"attachment_id": qm.AttachmentID}
-	if a.request(voice, m) == "error" {
+	if a.request(voice, m, nil) == "error" {
 		a.post(reply, errorText)
 	}
 }
@@ -532,6 +625,9 @@ func (a *AutoTranscriber) post(q quote, text string) bool {
 	}
 	if q.text != "" {
 		req["quote_message"] = q.text
+	}
+	if q.conversionSource != "" {
+		req["conversion_source"] = q.conversionSource
 	}
 	params, _ := json.Marshal(req)
 	d := a.svc.dispatcher()
